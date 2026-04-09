@@ -1,3 +1,4 @@
+
 # Student Attendance Starter
 
 Project hii sasa ina sehemu mbili kuu:
@@ -76,3 +77,7 @@ uvicorn app.main:app --reload
 - FastAPI backend ina script ya `scripts/init_db.py` ya kutengeneza database na tables.
 - Picha za wanafunzi zinahifadhiwa kwenye `backend-fastapi/storage/`.
 - FaceNet ONNX model inatakiwa kuwekwa kwenye `backend-fastapi/models/facenet.onnx`.
+
+# attendance
+its for automatic attendance registration by applying ai
+
