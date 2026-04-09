@@ -1,0 +1,9 @@
+mobile-app/node_modules
+mobile-app/.expo
+mobile-app/dist
+backend/vendor
+backend/storage/*.key
+backend/storage/logs
+backend/bootstrap/cache
+backend/.env
+

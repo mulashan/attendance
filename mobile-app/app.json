@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "Student Attendance",
+    "slug": "student-attendance",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "App inahitaji camera ili kupiga picha tano za uso wa mwanafunzi kwa pose tofauti."
+        }
+      ]
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "App inahitaji camera ili kupiga picha tano za uso wa mwanafunzi kwa pose tofauti."
+      }
+    },
+    "android": {
+      "permissions": [
+        "CAMERA",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "package": "com.anonymous.studentattendance"
+    }
+  }
+}
