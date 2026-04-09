@@ -6,4 +6,6 @@ backend/storage/*.key
 backend/storage/logs
 backend/bootstrap/cache
 backend/.env
+backend-fastapi/models/facenet.onnx
+
 
