@@ -1,8 +1,9 @@
 import pymysql
 
+from app.bootstrap import ensure_local_face_schema, ensure_storage
 from app.config import settings
 from app.database import Base, engine
-from app.models import AttendanceRecord, Student, StudentFaceEmbedding, StudentFaceImage
+from app.models import AttendanceRecord, StudentFaceEmbedding, StudentFaceImage
 
 
 def ensure_database() -> None:
@@ -23,18 +24,11 @@ def ensure_database() -> None:
     finally:
         connection.close()
 
-
-def ensure_storage() -> None:
-    settings.upload_root.mkdir(parents=True, exist_ok=True)
-    settings.recognition_upload_root.mkdir(parents=True, exist_ok=True)
-    keep_file = settings.upload_root / ".gitkeep"
-    keep_file.touch(exist_ok=True)
-
-
 def main() -> None:
     ensure_database()
     ensure_storage()
     Base.metadata.create_all(bind=engine)
+    ensure_local_face_schema(engine)
     print(f"Database `{settings.mysql_database}` and tables are ready.")
 
 

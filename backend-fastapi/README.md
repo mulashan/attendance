@@ -21,6 +21,52 @@ Backend hii ndiyo mbadala wa Laravel kwa project ya student attendance. Inatumia
   - `face_image`: single image file
   - detect uso, tengeneza embedding, compare na database, kisha mark attendance
 
+## Local server flow
+
+Kwa setup ya PC kama local server:
+
+```text
+Mobile app / classroom camera
+  -> http://<PC-LAN-IP>:8000/api/students/register
+     - PC inasave picha local
+     - PC inatengeneza embedding local
+     - PC inasave embedding kwenye MySQL local
+
+Mobile app / classroom camera
+  -> http://<PC-LAN-IP>:8000/api/attendance/recognize
+     - PC inafanya recognition local
+     - PC inasave attendance local
+```
+
+Embeddings hazitumwi remote. Zinahifadhiwa kwenye table:
+
+```text
+student_face_embeddings
+```
+
+Local database inabaki na tables hizi tatu tu:
+
+```text
+student_face_images
+student_face_embeddings
+attendance_records
+```
+
+`students` na `institutions` hazihifadhiwi local. Local tables zinatumia `institution_id`
+na `remote_student_id` kutoka remote database kama reference tu.
+
+Picha za mafunzo zinahifadhiwa local kwenye:
+
+```text
+backend-fastapi/storage/student-faces/<institution_id>/<remote_student_id>/
+```
+
+Picha za attendance scans zinahifadhiwa local kwenye:
+
+```text
+backend-fastapi/storage/attendance-scans/
+```
+
 ## Setup
 
 1. Tengeneza MySQL database:
@@ -68,16 +114,42 @@ Njia ya SQL moja kwa moja:
 mysql -u root -p < sql/init_mysql.sql
 ```
 
-6. Run server:
+6. Run server kwa matumizi ya simu/camera kwenye LAN:
 
 ```bash
-uvicorn app.main:app --reload
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-Server itaanza kwa default kwenye:
+Server itakuwa accessible kwenye PC yenyewe kupitia:
 
 ```text
 http://127.0.0.1:8000
+```
+
+Na kwenye simu/camera zilizo kwenye Wi-Fi/LAN moja kupitia IP ya PC, mfano:
+
+```text
+http://192.168.88.29:8000
+```
+
+Kwenye `mobile-app/.env`, weka:
+
+```env
+EXPO_PUBLIC_API_URL=http://192.168.88.29:8000/api
+```
+
+Badilisha `192.168.88.29` iwe LAN IP halisi ya PC yako.
+
+Unaweza kupata IP ya PC kwa:
+
+```bash
+ipconfig getifaddr en0
+```
+
+Kama uko kwenye Ethernet badala ya Wi-Fi, jaribu:
+
+```bash
+ipconfig getifaddr en1
 ```
 
 ## Storage

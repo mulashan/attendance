@@ -7,6 +7,8 @@ class Settings(BaseSettings):
     app_name: str = "Student Attendance API"
     app_env: str = "development"
     app_url: str = "http://127.0.0.1:8000"
+    institutions_source_url: str = "https://econnect.advaensure.co.tz/schools_item/2"
+    school_data_base_url: str = "https://econnect.advaensure.co.tz"
     allowed_origins: str = (
         "http://localhost:8081,http://127.0.0.1:8081,http://localhost:19000,"
         "http://127.0.0.1:19000"
@@ -20,7 +22,8 @@ class Settings(BaseSettings):
 
     upload_dir: str = "storage"
     facenet_model_path: str = "models/facenet.onnx"
-    face_similarity_threshold: float = 0.7
+    face_similarity_threshold: float = 0.5
+    attendance_min_face_area_ratio: float = 0.002
     recognition_image_dir: str = "storage/attendance-scans"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")

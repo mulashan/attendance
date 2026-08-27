@@ -10,10 +10,13 @@ import {
   Text,
   View,
 } from 'react-native';
+import { buildIpCameraSnapshotPreviewUrl } from '../services/api';
 
 type AttendanceCaptureModalProps = {
   visible: boolean;
   isSubmitting: boolean;
+  sourceMode?: 'phone' | 'ipCamera';
+  ipCameraSnapshotUrl?: string;
   onClose: () => void;
   onUsePhoto: (uri: string) => void;
 };
@@ -21,20 +24,42 @@ type AttendanceCaptureModalProps = {
 export function AttendanceCaptureModal({
   visible,
   isSubmitting,
+  sourceMode = 'phone',
+  ipCameraSnapshotUrl = '',
   onClose,
   onUsePhoto,
 }: AttendanceCaptureModalProps) {
   const [permission, requestPermission] = useCameraPermissions();
   const [previewUri, setPreviewUri] = useState<string | null>(null);
+  const [liveIpCameraUri, setLiveIpCameraUri] = useState<string | null>(null);
+  const [ipCameraError, setIpCameraError] = useState<string | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
+  const isIpCameraMode = sourceMode === 'ipCamera';
   const cameraRef = useRef<Camera | null>(null);
 
   useEffect(() => {
     if (visible) {
       setPreviewUri(null);
+      setIpCameraError(null);
       setIsCapturing(false);
     }
   }, [visible]);
+
+  useEffect(() => {
+    if (!visible || !isIpCameraMode || !ipCameraSnapshotUrl.trim() || previewUri) {
+      setLiveIpCameraUri(null);
+      return;
+    }
+
+    const refreshLiveFrame = () => {
+      setLiveIpCameraUri(buildIpCameraSnapshotPreviewUrl(ipCameraSnapshotUrl, Date.now()));
+    };
+
+    refreshLiveFrame();
+    const intervalId = setInterval(refreshLiveFrame, 1000);
+
+    return () => clearInterval(intervalId);
+  }, [visible, isIpCameraMode, ipCameraSnapshotUrl, previewUri]);
 
   async function handleRequestPermission() {
     const result = await requestPermission();
@@ -44,6 +69,15 @@ export function AttendanceCaptureModal({
   }
 
   async function handleTakePicture() {
+    if (isIpCameraMode) {
+      const cleanUrl = ipCameraSnapshotUrl.trim();
+      if (!cleanUrl) {
+        return;
+      }
+      setPreviewUri(buildIpCameraSnapshotPreviewUrl(cleanUrl, Date.now()));
+      return;
+    }
+
     if (!cameraRef.current || isCapturing || isSubmitting) {
       return;
     }
@@ -72,11 +106,49 @@ export function AttendanceCaptureModal({
           </Pressable>
           <View style={styles.topBarCopy}>
             <Text style={styles.title}>Attendance Scan</Text>
-            <Text style={styles.subtitle}>Piga picha moja ya uso kwa recognition.</Text>
+            <Text style={styles.subtitle}>
+              {isIpCameraMode
+                ? 'Capture picha kutoka IP camera kwa recognition.'
+                : 'Piga picha moja ya uso kwa recognition.'}
+            </Text>
           </View>
         </View>
 
-        {!permission?.granted ? (
+        {isIpCameraMode ? (
+          <View style={styles.cameraShell}>
+            {previewUri ? (
+              <Image
+                source={{ uri: previewUri }}
+                style={styles.previewImage}
+                onError={() =>
+                  setIpCameraError(
+                    'Camera snapshot haijafunguka. Hakikisha URL na network ziko sawa.',
+                  )
+                }
+                onLoad={() => setIpCameraError(null)}
+              />
+            ) : liveIpCameraUri ? (
+              <Image
+                key={liveIpCameraUri}
+                source={{ uri: liveIpCameraUri }}
+                style={styles.previewImage}
+                onError={() =>
+                  setIpCameraError(
+                    'Live camera haijafunguka. Hakikisha URL na local server ziko sawa.',
+                  )
+                }
+                onLoad={() => setIpCameraError(null)}
+              />
+            ) : (
+              <View style={styles.ipCameraPlaceholder}>
+                <Text style={styles.ipCameraTitle}>IP Camera iko tayari</Text>
+                <Text style={styles.ipCameraText}>
+                  Bonyeza capture kuchukua snapshot kutoka camera ya network.
+                </Text>
+              </View>
+            )}
+          </View>
+        ) : !permission?.granted ? (
           <View style={styles.permissionCard}>
             <Text style={styles.permissionTitle}>Camera permission inahitajika</Text>
             <Text style={styles.permissionText}>
@@ -105,7 +177,9 @@ export function AttendanceCaptureModal({
           <Text style={styles.note}>
             {previewUri
               ? 'Kagua picha. Ukiridhika bonyeza Tuma kwa recognition.'
-              : 'Weka uso vizuri ndani ya frame kisha piga picha.'}
+              : isIpCameraMode
+                ? ipCameraError || 'Hakikisha camera inaona mlango vizuri kisha capture snapshot.'
+                : 'Weka uso vizuri ndani ya frame kisha piga picha.'}
           </Text>
 
           {previewUri ? (
@@ -128,13 +202,20 @@ export function AttendanceCaptureModal({
           ) : (
             <Pressable
               onPress={() => void handleTakePicture()}
-              disabled={isCapturing || isSubmitting || !permission?.granted}
+              disabled={
+                isCapturing ||
+                isSubmitting ||
+                (!isIpCameraMode && !permission?.granted) ||
+                (isIpCameraMode && !ipCameraSnapshotUrl.trim())
+              }
               style={[styles.primaryAction, (isCapturing || isSubmitting) && styles.buttonDisabled]}
             >
               {isCapturing ? (
                 <ActivityIndicator color="#ffffff" />
               ) : (
-                <Text style={styles.primaryActionText}>Piga picha</Text>
+                <Text style={styles.primaryActionText}>
+                  {isIpCameraMode ? 'Capture IP camera' : 'Piga picha'}
+                </Text>
               )}
             </Pressable>
           )}
@@ -213,10 +294,29 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  ipCameraPlaceholder: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  ipCameraTitle: {
+    color: '#ffffff',
+    fontSize: 22,
+    fontWeight: '800',
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+  ipCameraText: {
+    color: '#b7c7d9',
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
   bottomArea: {
     paddingHorizontal: 18,
     paddingTop: 14,
-    paddingBottom: 26,
+    paddingBottom: 118,
   },
   note: {
     minHeight: 42,

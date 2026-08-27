@@ -115,7 +115,7 @@ export function GuidedFaceCaptureModal({
       await new Promise((resolve) => setTimeout(resolve, 120));
 
       const picture = await cameraRef.current.takePictureAsync({
-        quality: 0.85,
+        quality: 0.65,
         skipProcessing: false,
       });
 

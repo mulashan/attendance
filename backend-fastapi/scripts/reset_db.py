@@ -2,7 +2,7 @@ import pymysql
 
 from app.config import settings
 from app.database import Base, engine
-from app.models import AttendanceRecord, Student, StudentFaceEmbedding, StudentFaceImage
+from app.models import AttendanceRecord, StudentFaceEmbedding, StudentFaceImage
 
 
 def main() -> None:

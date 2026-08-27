@@ -26,10 +26,40 @@ class MatchResult:
     confidence_score: float
 
 
+def _intersection_over_union(
+    first: tuple[int, int, int, int],
+    second: tuple[int, int, int, int],
+) -> float:
+    first_x, first_y, first_w, first_h = first
+    second_x, second_y, second_w, second_h = second
+    x_left = max(first_x, second_x)
+    y_top = max(first_y, second_y)
+    x_right = min(first_x + first_w, second_x + second_w)
+    y_bottom = min(first_y + first_h, second_y + second_h)
+
+    if x_right <= x_left or y_bottom <= y_top:
+        return 0.0
+
+    intersection = (x_right - x_left) * (y_bottom - y_top)
+    first_area = first_w * first_h
+    second_area = second_w * second_h
+    return intersection / float(first_area + second_area - intersection)
+
+
+def _overlaps_existing_face(
+    candidate: tuple[int, int, int, int],
+    existing_faces: list[tuple[int, int, int, int]],
+) -> bool:
+    return any(_intersection_over_union(candidate, existing) > 0.35 for existing in existing_faces)
+
+
 class FacePipeline:
     def __init__(self) -> None:
         self._detector = cv2.CascadeClassifier(
             str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml")
+        )
+        self._eye_detector = cv2.CascadeClassifier(
+            str(Path(cv2.data.haarcascades) / "haarcascade_eye.xml")
         )
         self._session: ort.InferenceSession | None = None
 
@@ -71,27 +101,47 @@ class FacePipeline:
         return image
 
     def detect_largest_face(self, image: np.ndarray) -> FaceDetectionResult:
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        faces = self._detector.detectMultiScale(
-            gray,
-            scaleFactor=1.1,
-            minNeighbors=5,
-            minSize=(80, 80),
+        detections = self.detect_faces(image)
+        if detections:
+            return detections[0]
+
+        detection_attempts = (
+            (cv2.rotate(image, cv2.ROTATE_90_CLOCKWISE), 1.08, 4, (50, 50)),
+            (cv2.rotate(image, cv2.ROTATE_90_COUNTERCLOCKWISE), 1.08, 4, (50, 50)),
+            (cv2.rotate(image, cv2.ROTATE_180), 1.08, 4, (50, 50)),
         )
 
-        if len(faces) == 0:
+        selected_image = image
+        selected_face = None
+
+        for candidate_image, scale_factor, min_neighbors, min_size in detection_attempts:
+            gray = cv2.cvtColor(candidate_image, cv2.COLOR_BGR2GRAY)
+            gray = cv2.equalizeHist(gray)
+            faces = self._detector.detectMultiScale(
+                gray,
+                scaleFactor=scale_factor,
+                minNeighbors=min_neighbors,
+                minSize=min_size,
+            )
+
+            if len(faces) > 0:
+                selected_image = candidate_image
+                selected_face = max(faces, key=lambda item: item[2] * item[3])
+                break
+
+        if selected_face is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Hakuna uso uliogunduliwa kwenye picha.",
             )
 
-        x, y, w, h = max(faces, key=lambda item: item[2] * item[3])
+        x, y, w, h = selected_face
         margin = int(min(w, h) * 0.2)
         start_x = max(x - margin, 0)
         start_y = max(y - margin, 0)
-        end_x = min(x + w + margin, image.shape[1])
-        end_y = min(y + h + margin, image.shape[0])
-        face_image = image[start_y:end_y, start_x:end_x]
+        end_x = min(x + w + margin, selected_image.shape[1])
+        end_y = min(y + h + margin, selected_image.shape[0])
+        face_image = selected_image[start_y:end_y, start_x:end_x]
 
         if face_image.size == 0:
             raise HTTPException(
@@ -170,6 +220,125 @@ class FacePipeline:
     def embedding_from_image(self, image: np.ndarray) -> np.ndarray:
         detection = self.detect_largest_face(image)
         return self.embedding_from_face(detection.face_image)
+
+    def embeddings_from_all_faces(
+        self,
+        image: np.ndarray,
+        strict: bool = False,
+    ) -> list[tuple[FaceDetectionResult, np.ndarray]]:
+        detections = self.detect_faces(image, strict=strict)
+        if not detections:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Hakuna uso uliogunduliwa kwenye picha.",
+            )
+
+        embeddings: list[tuple[FaceDetectionResult, np.ndarray]] = []
+        for detection in detections:
+            embeddings.append((detection, self.embedding_from_face(detection.face_image)))
+
+        return embeddings
+
+    def _looks_like_face(
+        self,
+        image: np.ndarray,
+        bbox: tuple[int, int, int, int],
+        strict: bool,
+    ) -> bool:
+        if not strict:
+            return True
+
+        x, y, w, h = bbox
+        image_area = float(image.shape[0] * image.shape[1])
+        if image_area <= 0:
+            return False
+
+        if (w * h) / image_area < settings.attendance_min_face_area_ratio:
+            return False
+
+        aspect_ratio = w / float(h)
+        if aspect_ratio < 0.65 or aspect_ratio > 1.45:
+            return False
+
+        face_region = image[y : y + h, x : x + w]
+        if face_region.size == 0:
+            return False
+
+        gray_face = cv2.cvtColor(face_region, cv2.COLOR_BGR2GRAY)
+        if cv2.Laplacian(gray_face, cv2.CV_64F).var() < 18:
+            return False
+
+        upper_face = gray_face[: max(1, int(gray_face.shape[0] * 0.72)), :]
+        eyes = self._eye_detector.detectMultiScale(
+            upper_face,
+            scaleFactor=1.1,
+            minNeighbors=3,
+            minSize=(10, 10),
+        )
+        return len(eyes) > 0
+
+    def detect_faces(self, image: np.ndarray, strict: bool = False) -> list[FaceDetectionResult]:
+        detection_attempts = (
+            ((1.1, 6, (90, 90)), (1.08, 6, (70, 70)), (1.08, 5, (60, 60)))
+            if strict
+            else (
+                (1.1, 5, (80, 80)),
+                (1.08, 5, (60, 60)),
+                (1.08, 4, (50, 50)),
+                (1.08, 3, (40, 40)),
+            )
+        )
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        gray = cv2.equalizeHist(gray)
+        collected_faces: list[tuple[int, int, int, int]] = []
+
+        for scale_factor, min_neighbors, min_size in detection_attempts:
+            faces = self._detector.detectMultiScale(
+                gray,
+                scaleFactor=scale_factor,
+                minNeighbors=min_neighbors,
+                minSize=min_size,
+            )
+
+            attempt_faces: list[tuple[int, int, int, int]] = []
+            for x, y, w, h in faces:
+                candidate = (int(x), int(y), int(w), int(h))
+                if not self._looks_like_face(image, candidate, strict):
+                    continue
+                if not _overlaps_existing_face(candidate, attempt_faces):
+                    attempt_faces.append(candidate)
+
+            if attempt_faces:
+                collected_faces = attempt_faces
+                break
+
+        detections: list[FaceDetectionResult] = []
+        for x, y, w, h in collected_faces:
+            margin = int(min(w, h) * 0.2)
+            start_x = max(x - margin, 0)
+            start_y = max(y - margin, 0)
+            end_x = min(x + w + margin, image.shape[1])
+            end_y = min(y + h + margin, image.shape[0])
+            face_image = image[start_y:end_y, start_x:end_x]
+
+            if face_image.size == 0:
+                continue
+
+            detections.append(
+                FaceDetectionResult(
+                    face_image=face_image,
+                    bbox=(start_x, start_y, end_x, end_y),
+                )
+            )
+
+        detections.sort(
+            key=lambda detection: (
+                detection.bbox[2] - detection.bbox[0]
+            )
+            * (detection.bbox[3] - detection.bbox[1]),
+            reverse=True,
+        )
+        return detections
 
     def embedding_from_upload(self, upload: UploadFile) -> np.ndarray:
         image = self.decode_upload(upload)
